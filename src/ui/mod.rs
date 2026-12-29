@@ -3,6 +3,7 @@
 
 mod command_bar;
 mod icons;
+mod shield;
 mod sidebar;
 mod viewport;
 
@@ -13,6 +14,7 @@ use crate::net::Destination;
 use crate::state::{BrowserState, Pane, TabId, WorkspaceId};
 
 pub use command_bar::CommandBar;
+pub use shield::Filters;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpenIn {
@@ -49,6 +51,13 @@ pub enum Command {
     ToggleSidebar,
     SetSidebarOpen(bool),
     SetSidebarWidth(f32),
+
+    UpdateFilters,
+    SetBlocking(bool),
+    SetBlockingOn {
+        site: String,
+        on: bool,
+    },
 }
 
 /// Where a page is on screen, in egui points.
@@ -62,6 +71,7 @@ pub struct PageArea {
 #[derive(Default)]
 pub struct Chrome {
     pub bar: CommandBar,
+    pub filters: Filters,
     sidebar: sidebar::Sidebar,
     pages: Vec<PageArea>,
 }
@@ -79,9 +89,11 @@ impl Chrome {
 
         if state.prefs.compact {
             viewport::show(ui, state, engine, &mut self.pages, out);
-            self.sidebar.show_overlay(ui, state, engine, out);
+            self.sidebar
+                .show_overlay(ui, state, engine, &self.filters, out);
         } else {
-            self.sidebar.show_docked(ui, state, engine, out);
+            self.sidebar
+                .show_docked(ui, state, engine, &self.filters, out);
             viewport::show(ui, state, engine, &mut self.pages, out);
         }
         self.bar.show(ui.ctx(), &state.prefs.search_url, out);

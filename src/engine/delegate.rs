@@ -6,13 +6,14 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use servo::{
-    CreateNewWebViewRequest, Cursor, LoadStatus, NavigationRequest, PermissionRequest, WebView,
-    WebViewDelegate,
+    CreateNewWebViewRequest, Cursor, LoadStatus, NavigationRequest, PermissionRequest,
+    ServoDelegate, WebResourceLoad, WebView, WebViewDelegate,
 };
 use url::Url;
 use winit::window::Window;
 
 use super::PageId;
+use super::shield::Shield;
 
 pub enum Signal {
     Title(String),
@@ -24,6 +25,7 @@ pub enum Signal {
 
 pub struct Delegate {
     window: Rc<Window>,
+    pub shield: Shield,
     signals: RefCell<Vec<(PageId, Signal)>>,
     new_frames: RefCell<HashSet<PageId>>,
 }
@@ -32,6 +34,7 @@ impl Delegate {
     pub fn new(window: Rc<Window>) -> Self {
         Self {
             window,
+            shield: Shield::default(),
             signals: RefCell::default(),
             new_frames: RefCell::default(),
         }
@@ -47,6 +50,7 @@ impl Delegate {
 
     pub fn forget(&self, id: PageId) {
         self.new_frames.borrow_mut().remove(&id);
+        self.shield.forget(id);
     }
 
     fn note(&self, webview: &WebView, signal: Signal) {
@@ -66,6 +70,7 @@ impl WebViewDelegate for Delegate {
     }
 
     fn notify_url_changed(&self, webview: WebView, url: Url) {
+        self.shield.moved(webview.id(), &url);
         self.note(&webview, Signal::Address(url));
     }
 
@@ -105,6 +110,16 @@ impl WebViewDelegate for Delegate {
         request.deny();
     }
 
-    // The next step hooks in here: `load_web_resource` gets every request of
-    // a page before it is sent, and can answer it with an empty response.
+    /// Servo waits for the answer before it sends a request.
+    fn load_web_resource(&self, webview: WebView, load: WebResourceLoad) {
+        if self.shield.check(&webview, load) {
+            self.window.request_redraw(); // For the count in the menu.
+        }
+    }
+}
+
+impl ServoDelegate for Delegate {
+    fn load_web_resource(&self, load: WebResourceLoad) {
+        self.shield.check_stray(load);
+    }
 }

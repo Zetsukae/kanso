@@ -40,6 +40,11 @@ impl Paths {
         self.root.join("profiles").join(id.to_string())
     }
 
+    /// Filter lists, the same for every workspace.
+    pub fn filters(&self) -> PathBuf {
+        self.root.join("filters")
+    }
+
     pub fn delete_profile(&self, id: WorkspaceId) -> io::Result<()> {
         match fs::remove_dir_all(self.profile(id)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),

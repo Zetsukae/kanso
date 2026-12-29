@@ -13,6 +13,10 @@ pub enum Icon {
     Close,
     Compact,
     Split,
+    Shield,
+    /// The same, filled: something is being blocked.
+    ShieldOn,
+    ShieldOff,
 }
 
 impl Icon {
@@ -52,6 +56,30 @@ impl Icon {
                     tip + Vec2::new(arm * 0.35, arm * 0.1),
                     tip + Vec2::new(-arm * 0.8, arm * 0.6),
                 ]);
+            }
+            Self::Shield | Self::ShieldOn | Self::ShieldOff => {
+                let outline = [
+                    (0.5, 0.02),
+                    (0.9, 0.16),
+                    (0.9, 0.48),
+                    (0.82, 0.7),
+                    (0.68, 0.87),
+                    (0.5, 0.98),
+                    (0.32, 0.87),
+                    (0.18, 0.7),
+                    (0.1, 0.48),
+                    (0.1, 0.16),
+                ];
+                let points = outline.iter().map(|&(x, y)| at(x, y)).collect();
+                let fill = if self == Self::ShieldOn {
+                    color.gamma_multiply(0.4)
+                } else {
+                    Color32::TRANSPARENT
+                };
+                painter.add(Shape::convex_polygon(points, fill, stroke));
+                if self == Self::ShieldOff {
+                    line(vec![at(0.02, 0.96), at(0.98, 0.04)]);
+                }
             }
             Self::Compact | Self::Split => {
                 painter.rect_stroke(rect.shrink(0.8), 2.5, stroke, StrokeKind::Middle);

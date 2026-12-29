@@ -3,12 +3,14 @@
 //! This module knows nothing about Servo or egui. The UI reads it, and only
 //! `App` changes it.
 
+mod blocking;
 mod store;
 mod workspace;
 
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+pub use blocking::{Blocking, site_of};
 pub use store::{Paths, ProfileLock, load, save};
 pub use workspace::{Accent, Pane, Split, Tab, Workspace};
 
@@ -35,6 +37,7 @@ pub struct Prefs {
     pub sidebar_width: f32,
     /// `{}` is replaced by the encoded search terms.
     pub search_url: String,
+    pub blocking: Blocking,
 }
 
 impl Default for Prefs {
@@ -44,6 +47,7 @@ impl Default for Prefs {
             sidebar_open: true,
             sidebar_width: 232.0,
             search_url: "https://duckduckgo.com/?q={}".to_owned(),
+            blocking: Blocking::default(),
         }
     }
 }

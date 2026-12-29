@@ -23,6 +23,21 @@ servo = { version = "0.9.0", default-features = false, features = [
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 euclid = "0.22"
 
+# Blocking. `single-thread` is left out: the lists are prepared on a thread.
+adblock = { version = "0.14.0", default-features = false, features = [
+    "css-validation",
+    "embedded-domain-resolver",
+    "full-regex-handling",
+] }
+# Only to name the kinds of request: Servo uses its types without showing them.
+content-security-policy = { version = "0.9.0", default-features = false }
+http = "1"
+ureq = { version = "3.6.1", default-features = false, features = [
+    "gzip",
+    "platform-verifier",
+    "rustls-no-provider",
+] }
+
 # Window and UI. egui_glow must use the same `glow` as Servo (0.17 today).
 winit = "0.30.13"
 egui = { version = "0.38.1", default-features = false, features = ["default_fonts"] }

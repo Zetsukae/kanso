@@ -1,9 +1,9 @@
 //! What Kanso decides about addresses before Servo sees them.
 //!
-//! The request blocker (`adblock`) and the tracker heuristics will live here
-//! too, called from `engine::delegate::load_web_resource`.
+//! The tracker heuristics will live here too, called from `engine::shield`.
 
 mod address;
+pub mod blocker;
 mod https_only;
 
 pub use address::{Destination, parse};

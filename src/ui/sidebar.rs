@@ -11,7 +11,7 @@ use crate::state::{BrowserState, Tab, Workspace};
 use crate::theme;
 
 use super::icons::{self, Icon};
-use super::{Command, OpenIn};
+use super::{Command, Filters, OpenIn, shield};
 
 /// Width of the strip at the window's edge that calls the compact sidebar.
 pub const EDGE: f32 = 6.0;
@@ -38,6 +38,7 @@ impl Sidebar {
         ui: &mut Ui,
         state: &BrowserState,
         engine: &Engine,
+        filters: &Filters,
         out: &mut Vec<Command>,
     ) {
         self.revealed = false;
@@ -48,7 +49,9 @@ impl Sidebar {
             .default_size(state.prefs.sidebar_width)
             .size_range(WIDTH)
             .frame(Frame::NONE.inner_margin(Margin::same(10)))
-            .show_collapsible(ui, &mut open, |ui| self.contents(ui, state, engine, out));
+            .show_collapsible(ui, &mut open, |ui| {
+                self.contents(ui, state, engine, filters, out)
+            });
 
         if open != state.prefs.sidebar_open {
             out.push(Command::SetSidebarOpen(open));
@@ -69,6 +72,7 @@ impl Sidebar {
         ui: &mut Ui,
         state: &BrowserState,
         engine: &Engine,
+        filters: &Filters,
         out: &mut Vec<Command>,
     ) {
         let ctx = ui.ctx().clone();
@@ -105,7 +109,7 @@ impl Sidebar {
                 let inside = rect - frame.total_margin();
                 ui.painter().add(frame.paint(inside));
                 let mut ui = ui.new_child(UiBuilder::new().max_rect(inside));
-                self.contents(&mut ui, state, engine, out);
+                self.contents(&mut ui, state, engine, filters, out);
             });
     }
 
@@ -127,10 +131,11 @@ impl Sidebar {
         ui: &mut Ui,
         state: &BrowserState,
         engine: &Engine,
+        filters: &Filters,
         out: &mut Vec<Command>,
     ) {
         let workspace = state.active();
-        toolbar(ui, workspace, engine, out);
+        toolbar(ui, state, engine, filters, out);
         ui.add_space(4.0);
         address(ui, workspace, out);
         ui.add_space(10.0);
@@ -231,7 +236,14 @@ fn accent(ui: &Ui, workspace: &Workspace) -> Color32 {
     theme::accent(workspace.accent, ui.theme())
 }
 
-fn toolbar(ui: &mut Ui, workspace: &Workspace, engine: &Engine, out: &mut Vec<Command>) {
+fn toolbar(
+    ui: &mut Ui,
+    state: &BrowserState,
+    engine: &Engine,
+    filters: &Filters,
+    out: &mut Vec<Command>,
+) {
+    let workspace = state.active();
     let focused = workspace.focused();
     let can =
         |ask: fn(&Engine, crate::state::TabId) -> bool| focused.is_some_and(|t| ask(engine, t));
@@ -251,6 +263,7 @@ fn toolbar(ui: &mut Ui, workspace: &Workspace, engine: &Engine, out: &mut Vec<Co
             if icons::button(ui, Icon::Plus, "New tab (Ctrl+T)", true).clicked() {
                 out.push(Command::OpenBar(OpenIn::NewTab));
             }
+            shield::button(ui, state, engine, filters, out);
         });
     });
 }

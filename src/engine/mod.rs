@@ -2,6 +2,7 @@
 
 mod delegate;
 pub mod input;
+mod shield;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -14,7 +15,7 @@ use euclid::default::Rect;
 use servo::{
     CreateNewWebViewRequest, Cursor, EventLoopWaker, InputEvent, LoadStatus,
     OffscreenRenderingContext, Opts, Preferences, RenderingContext, Servo, ServoBuilder, Theme,
-    WebView, WebViewBuilder, WebViewId, WindowRenderingContext,
+    UserContentManager, WebView, WebViewBuilder, WebViewId, WindowRenderingContext,
 };
 use url::Url;
 use winit::dpi::PhysicalSize;
@@ -22,8 +23,8 @@ use winit::event_loop::EventLoopProxy;
 use winit::window::Window;
 
 use crate::app::UserEvent;
-use crate::net;
-use crate::state::{Tab, TabId};
+use crate::net::{self, blocker::Blocker};
+use crate::state::{Blocking, Tab, TabId};
 use delegate::{Delegate, Signal};
 
 /// Copies a page that was painted off screen into the window.
@@ -77,9 +78,11 @@ impl Engine {
             })
             .event_loop_waker(Box::new(waker))
             .build();
+        let delegate = Rc::new(Delegate::new(window.clone()));
+        servo.set_delegate(delegate.clone());
         Self {
             pages: HashMap::new(),
-            delegate: Rc::new(Delegate::new(window.clone())),
+            delegate,
             servo,
             window_context,
             scale: window.scale_factor() as f32,
@@ -157,10 +160,13 @@ impl Engine {
         builder: WebViewBuilder,
         context: Rc<OffscreenRenderingContext>,
     ) {
+        let contents = Rc::new(UserContentManager::new(&self.servo));
         let webview = builder
             .hidpi_scale_factor(Scale::new(self.scale))
+            .user_content_manager(contents)
             .delegate(self.delegate.clone())
             .build();
+        self.delegate.shield.add(webview.id());
         webview.notify_theme_change(self.theme);
         webview.show();
         let page = Page {
@@ -277,6 +283,23 @@ impl Engine {
         if let Some(page) = self.pages.remove(&tab) {
             self.delegate.forget(page.webview.id());
         }
+    }
+
+    /// Pages that are already there keep what they have hidden until they
+    /// load again. Their next requests follow the new lists.
+    pub fn set_blocker(&self, blocker: Option<Rc<Blocker>>) {
+        self.delegate.shield.set_blocker(blocker);
+    }
+
+    pub fn set_blocking(&self, blocking: Blocking) {
+        self.delegate.shield.set_blocking(blocking);
+    }
+
+    /// How many requests of the page in a tab were refused.
+    pub fn blocked(&self, tab: TabId) -> u32 {
+        self.pages
+            .get(&tab)
+            .map_or(0, |p| self.delegate.shield.blocked(p.webview.id()))
     }
 
     pub fn set_theme(&mut self, theme: Theme) {

@@ -15,10 +15,11 @@ use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::window::{Window, WindowId};
 
 use crate::engine::{Engine, Event, Waker, input};
+use crate::net::blocker::{Lists, Update};
 use crate::shortcuts;
 use crate::state::{self, BrowserState, Paths, TabId, WindowGeometry};
 use crate::theme;
-use crate::ui::{Chrome, Command, OpenIn};
+use crate::ui::{Chrome, Command, Filters, OpenIn};
 
 /// Changes are written to disk together, this long after the first one.
 const SAVE_DELAY: Duration = Duration::from_millis(1500);
@@ -30,6 +31,8 @@ pub enum UserEvent {
     ServoWake,
     /// egui wants to draw again at this time.
     RepaintAt(Instant),
+    /// The update of the filter lists has ended.
+    Filters(Box<Update>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +60,7 @@ struct Browser {
     window: Rc<Window>,
     waker: Waker,
     chrome: Chrome,
+    lists: Lists,
     pointer: Pointer,
     modifiers: ModifiersState,
     window_focused: bool,
@@ -135,6 +139,14 @@ impl App {
             profile,
             theme::for_pages(system),
         );
+        // Before the first page, or that one would load its ads.
+        let lists = Lists::at(self.paths.filters());
+        let blocker = lists.load().map(Rc::new);
+        let mut chrome = Chrome::default();
+        chrome.filters.ready = blocker.is_some();
+        chrome.filters.updated = lists.updated();
+        engine.set_blocker(blocker);
+        engine.set_blocking(self.state.prefs.blocking.clone());
         window.set_visible(true);
         window.request_redraw();
         Ok(Browser {
@@ -143,7 +155,8 @@ impl App {
             context,
             window,
             waker,
-            chrome: Chrome::default(),
+            chrome,
+            lists,
             pointer: Pointer::default(),
             modifiers: ModifiersState::empty(),
             window_focused: true,
@@ -297,6 +310,18 @@ impl App {
             Command::ToggleSidebar => self.state.prefs.sidebar_open ^= true,
             Command::SetSidebarOpen(open) => self.state.prefs.sidebar_open = open,
             Command::SetSidebarWidth(width) => self.state.prefs.sidebar_width = width,
+
+            Command::UpdateFilters => browser.update_filters(self.proxy.clone()),
+            Command::SetBlocking(on) => {
+                self.state.prefs.blocking.on = on;
+                engine.set_blocking(self.state.prefs.blocking.clone());
+                focused.into_iter().for_each(|id| engine.reload(id));
+            }
+            Command::SetBlockingOn { site, on } => {
+                self.state.prefs.blocking.set_site(&site, on);
+                engine.set_blocking(self.state.prefs.blocking.clone());
+                focused.into_iter().for_each(|id| engine.reload(id));
+            }
         }
         browser.window.request_redraw();
         self.changed();
@@ -417,6 +442,29 @@ impl Browser {
         commands
     }
 
+    /// The only connection Kanso makes for itself, and only when asked to.
+    fn update_filters(&mut self, proxy: EventLoopProxy<UserEvent>) {
+        if std::mem::replace(&mut self.chrome.filters.updating, true) {
+            return;
+        }
+        let lists = self.lists.clone();
+        std::thread::spawn(move || {
+            // A failure means Kanso is closing. The lists are on disk.
+            let _ = proxy.send_event(UserEvent::Filters(Box::new(lists.update())));
+        });
+    }
+
+    fn filters_updated(&mut self, update: Update) {
+        self.chrome.filters = Filters {
+            ready: update.blocker.is_some(),
+            updated: self.lists.updated(),
+            updating: false,
+            failed: update.failed,
+        };
+        self.engine.set_blocker(update.blocker.map(Rc::new));
+        self.window.request_redraw();
+    }
+
     /// Kanso and the pages in it change together.
     fn set_theme(&mut self, theme: egui::Theme) {
         self.egui.egui_ctx.set_theme(theme);
@@ -483,6 +531,11 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::ServoWake => self.spin(),
             UserEvent::RepaintAt(at) => {
                 self.repaint_at = Some(self.repaint_at.map_or(at, |old| old.min(at)));
+            }
+            UserEvent::Filters(update) => {
+                if let Some(browser) = &mut self.browser {
+                    browser.filters_updated(*update);
+                }
             }
         }
     }
